@@ -149,3 +149,8 @@ dialog .doc span:last-child{display:flex;flex-wrap:wrap;gap:4px;justify-content:
  .scroll{padding:0 0 45vh}.ProseMirror{border:0;padding:20px 18px;min-height:60vh}#bubble{border-radius:14px}input,select,textarea{font-size:16px}
 }
 @media(prefers-reduced-motion:no-preference){.scroll{scroll-behavior:auto}}
+
+.ProseMirror .place{position:relative}
+.ProseMirror .place::before{content:'';position:absolute;left:-26px;top:.15em;width:11px;height:19px;background:light-dark(#c5221f,#f28b82);clip-path:polygon(0 0,100% 0,100% 100%,50% 70%,0 100%);pointer-events:none}
+@media(max-width:620px){.ProseMirror .place::before{left:-14px;width:8px;height:14px}}
+#place-name{width:100%}

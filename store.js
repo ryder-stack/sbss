@@ -57,7 +57,9 @@ const tryDb = async f => {
   }
 };
 const pool = async (items, n, f) => { const q = [...items]; await Promise.all(Array.from({length: n}, async () => { while (q.length) await f(q.shift()); })); };
-const META = ['title', 'author', 'rights', 'created', 'updated', 'words', 'links', 'notes', 'status', 'pair', 'of', 'locked', 'trail'];
+const META = ['title', 'author', 'rights', 'created', 'updated', 'words', 'links', 'notes', 'status', 'pair', 'of', 'locked', 'trail', 'places'];
+// Bookmarks from two copies of a document: the newer change to each one wins, deletions included.
+const places = (a, b) => { const o = {...a}; for (const [k, v] of Object.entries(b || {})) if (!o[k] || (v?.u || 0) > (o[k].u || 0)) o[k] = v; return Object.keys(o).length ? {places: o} : {}; };
 const pick = r => Object.fromEntries(META.filter(k => r[k] !== undefined).map(k => [k, r[k]]));
 
 const sent = new Set();           // chapters already uploaded, so an interrupted upload carries on where it stopped
@@ -88,7 +90,7 @@ async function doPush(id) {
 const span = (base, now) => { let a = 0, e = 0; while (a < base.length && a < now.length && base[a] === now[a]) a++; while (e < base.length - a && e < now.length - a && base.at(-1 - e) === now.at(-1 - e)) e++; return {a, b: base.length - e, put: now.slice(a, now.length - e)}; };
 async function reconcile(r, theirs) {
   const base = r.hashes || [], parts = chunk(r.html), ours = parts.map(hash), stamp = r.updated;
-  if (ours.join() === theirs.hashes?.join()) { Object.assign(r, {baseRev: theirs.rev, hashes: ours, links: {...theirs.links, ...r.links}, notes: {...theirs.notes, ...r.notes}, status: {...theirs.status, ...r.status}}); return later(r.id, true); }      // same words, so nothing to settle
+  if (ours.join() === theirs.hashes?.join()) { Object.assign(r, {baseRev: theirs.rev, hashes: ours, links: {...theirs.links, ...r.links}, notes: {...theirs.notes, ...r.notes}, status: {...theirs.status, ...r.status}, ...places(theirs.places, r.places)}); return later(r.id, true); }      // same words, so nothing to settle
   const o = span(base, ours), t = span(base, theirs.hashes);
   if (base.length && (o.b <= t.a || t.b <= o.a) && !(o.a === t.a && o.a === o.b && t.a === t.b)) {
     const text = new Map(ours.map((h, i) => [h, parts[i]]));
@@ -98,7 +100,7 @@ async function reconcile(r, theirs) {
     const [x, y] = o.b <= t.a ? [o, t] : [t, o];
     const all = [...base.slice(0, x.a), ...x.put, ...base.slice(x.b, y.a), ...y.put, ...base.slice(y.b)];
     if (all.every(h => text.has(h))) {
-      Object.assign(r, {html: all.map(h => text.get(h)).join(''), links: {...theirs.links, ...r.links}, notes: {...theirs.notes, ...r.notes}, status: {...theirs.status, ...r.status}, baseRev: theirs.rev, hashes: [...theirs.hashes], updated: Date.now()});
+      Object.assign(r, {html: all.map(h => text.get(h)).join(''), links: {...theirs.links, ...r.links}, notes: {...theirs.notes, ...r.notes}, status: {...theirs.status, ...r.status}, ...places(theirs.places, r.places), baseRev: theirs.rev, hashes: [...theirs.hashes], updated: Date.now()});
       await putLocal(r); say('changed', r.id); say('merged', r); return later(r.id, true);
     }
   }
@@ -292,8 +294,8 @@ App.store = {
       const fh = hash(html), here = docs.has(f.id) ? await App.store.load(f.id) : null, body = {...pick(f), title: String(f.title || 'Untitled document'), html};
       const lh = here && hash(here.html), trail = [...new Set([...(f.trail || []), fh])].slice(-60);
       if (!here) { await App.store.save(App.store.create({...body, id: f.id, trail})); n.added++; }
-      else if (lh === fh || (here.trail || []).includes(fh)) { here.trail = [...new Set([...(here.trail || []), ...trail, lh])].slice(-60); putLocal(here); n.same++; }
-      else if (trail.includes(lh)) { await App.store.version(here, 'Before loading a hard save'); Object.assign(here, body, {trail}); await App.store.save(here); say('changed', f.id); n.updated++; }
+      else if (lh === fh || (here.trail || []).includes(fh)) { const was = JSON.stringify(here.places || {}); here.trail = [...new Set([...(here.trail || []), ...trail, lh])].slice(-60); Object.assign(here, places(here.places, f.places)); if (JSON.stringify(here.places || {}) !== was) { await App.store.save(here); n.updated++; } else { putLocal(here); n.same++; } }
+      else if (trail.includes(lh)) { await App.store.version(here, 'Before loading a hard save'); Object.assign(here, body, {trail}, places(here.places, f.places)); await App.store.save(here); say('changed', f.id); n.updated++; }
       else { const c = App.store.create({...body, title: body.title + ' (other version)', trail}); await App.store.save(c); n.both.push([f.id, c.id]); }
     }
     say('list'); return n;

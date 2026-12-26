@@ -11,7 +11,7 @@ const PATHS = {
   undo: 'M8 5 4 9l4 4M4 9h9a5 5 0 0 1 0 10H9', redo: 'm16 5 4 4-4 4M20 9h-9a5 5 0 0 0 0 10h4', al: 'M4 6h16M4 10h10M4 14h16M4 18h10', ac: 'M4 6h16M7 10h10M4 14h16M7 18h10', ar: 'M4 6h16M10 10h10M4 14h16M10 18h10', aj: 'M4 6h16M4 10h16M4 14h16M4 18h16',
   ul: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01', ol: 'M10 6h10M10 12h10M10 18h10M4 5l1.5-1v4M4 15.500q1.500-1.500 2.500 0T4 20h3', inn: 'M4 5h16M11 10h9M11 14h9M4 19h16M4 9l3 3-3 3', out: 'M4 5h16M11 10h9M11 14h9M4 19h16M7 9l-3 3 3 3',
   full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
-  search: 'M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.500 15.500 20 20', mic: 'M12 4a2.500 2.500 0 0 1 2.500 2.500v5a2.500 2.500 0 0 1-5 0v-5A2.500 2.500 0 0 1 12 4zM6 11a6 6 0 0 0 12 0M12 17v3', clear: 'M6 5h12M12 5l-2 9M5 19h9M15 14l5 5M20 14l-5 5',
+  mark: 'M7 4h10v16l-5-4-5 4z', search: 'M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.500 15.500 20 20', mic: 'M12 4a2.500 2.500 0 0 1 2.500 2.500v5a2.500 2.500 0 0 1-5 0v-5A2.500 2.500 0 0 1 12 4zM6 11a6 6 0 0 0 12 0M12 17v3', clear: 'M6 5h12M12 5l-2 9M5 19h9M15 14l5 5M20 14l-5 5',
   folder: 'M4 7a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z', up: 'M12 16V5M7.500 9 12 4.500 16.500 9M5 19h14', plus: 'M12 5v14M5 12h14', lock: 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v8H6z', pen: 'M5 19l1-4L16 5l3 3L9 18z', x: 'M6 6l12 12M18 6 6 18', panel: 'M4 5h16v14H4zM10 5v14', hl: 'M5 19h14M8 15l-1-3 8-8 4 4-8 8z', prev: 'M6 14l6-6 6 6', next: 'M6 10l6 6 6-6'
 };
 const icon = n => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'i'); const p = document.createElementNS(s.namespaceURI, 'path'); p.setAttribute('d', PATHS[n]); s.append(p); return s; };
@@ -68,6 +68,57 @@ const lookPlugin = () => new PM.Plugin({
   },
   props: {decorations: s => look.getState(s).deco}
 });
+/* ---------- bookmarks: one remembers a place in the original and a place in the rewrite ----------
+   They live beside the text, never in it: which paragraph, how far along, and its first words to find it again. */
+const spots = new PM.PluginKey('spots');
+const spotsPlugin = () => {
+  const make = (doc, m) => ({m, deco: PM.DecorationSet.create(doc, [...new Set([...m.values()].map(p => { const $p = doc.resolve(p); return $p.depth ? $p.before($p.depth) : -1; }))].filter(p => p >= 0).map(p => PM.Decoration.node(p, p + doc.nodeAt(p).nodeSize, {class: 'place'})))});
+  return new PM.Plugin({key: spots, state: {init: (_, s) => make(s.doc, new Map()), apply(tr, v) { const set = tr.getMeta(spots); if (set) return make(tr.doc, set); return tr.docChanged && v.m.size ? make(tr.doc, new Map([...v.m].map(([k, p]) => [k, tr.mapping.map(p)]))) : v; }}, props: {decorations: s => spots.getState(s).deco}});
+};
+const anchor = (doc, pos) => {
+  let n = -1, i = 0, h = '', at = null, last = '';
+  doc.descendants((b, p) => { if (!b.isTextblock) return !at; if (!at) { if (b.type === N.heading) last = b.textContent.trim(); if (p + b.nodeSize > pos) { at = {n: i, o: Math.max(0, pos - p - 1), q: b.textContent.slice(0, 120), h: last}; } } i++; return false; });
+  return at || {n: Math.max(0, i - 1), o: 0, q: '', h: last};
+};
+const wordSet = t => new Set(t.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
+const findAnchor = (doc, a) => {
+  const L = []; let h = ''; doc.descendants((b, p) => { if (!b.isTextblock) return true; if (b.type === N.heading) h = b.textContent.trim(); L.push({b, p, h}); return false; });
+  const at = (x, exact) => x.p + 1 + (exact ? Math.min(a.o || 0, x.b.content.size) : 0), same = L[a.n];
+  if (same && same.b.textContent.slice(0, 120) === a.q) return at(same, true);
+  const near = l => l.sort((x, y) => Math.abs(L.indexOf(x) - a.n) - Math.abs(L.indexOf(y) - a.n))[0];
+  if (a.q) { const x = near(L.filter(x => x.b.textContent.slice(0, 120) === a.q)); if (x) return at(x, true);
+    const want = wordSet(a.q); let best = null, score = .5; for (const x of L) { if (x.h !== a.h) continue; const w = wordSet(x.b.textContent.slice(0, 160)); let c = 0; want.forEach(k => { if (w.has(k)) c++; }); if (c / Math.max(1, want.size) > score) { score = c / want.size; best = x; } } if (best) return at(best); }
+  if (same && same.h === a.h) return at(same);
+  const head = L.find(x => x.b.type === N.heading && x.h === a.h); return head ? at(head) : same ? at(same) : 1;
+};
+const okSide = s => s && typeof s.d === 'string' && store.docs.has(s.d);
+const allPlaces = () => { const m = new Map(); for (const r of store.docs.values()) for (const [id, b] of Object.entries(r.places || {})) if (b && (!m.has(id) || (b.u || 0) > (m.get(id).u || 0))) m.set(id, {...b, id}); return [...m.values()].filter(b => !b.x && (okSide(b.l) || okSide(b.r))); };
+const homes = id => [...store.docs.values()].filter(r => r.places?.[id]);
+const putPlace = (id, change) => { for (const r of homes(id)) { r.places = {...r.places, [id]: {...r.places[id], ...change, u: Date.now()}}; store.save(r); } };
+const spotNow = p => {
+  const v = p.view, box = p.scroll.getBoundingClientRect(), y = q => (v.coordsAtPos(q).top - box.top) / Math.max(1, box.height); let pos = v.state.selection.head;
+  if (!(p.tapped || v.hasFocus()) || pos <= 1 || y(pos) < 0 || y(pos) > .95) {
+    pos = p.topPos(); const first = v.state.doc.resolve(pos).index(0); let at = 0, i = 0; v.state.doc.forEach((b, o) => { if (i++ === first) at = o; });
+    // The line at the very top is often the tail of the paragraph before: take the first one that starts in view.
+    for (let k = first, o = at; k < v.state.doc.childCount; k++) { const b = v.state.doc.child(k); if (b.textContent.trim()) { const t = y(o + 1); if (t > .4) break; if (t >= -.01) { pos = b.isTextblock ? o + 1 : pos; break; } } o += b.nodeSize; }
+  }
+  return {d: p.rec.id, y: Math.round(Math.max(0, Math.min(.9, y(pos))) * 100) / 100, ...anchor(v.state.doc, pos)};
+};
+const placesNow = () => { const o = {}; for (const s of ['l', 'r']) { const p = panes[s]; if (p.view && p.scroll.clientHeight && store.docs.has(p.rec.id)) o[s] = spotNow(p); else if (p.view && store.docs.has(p.rec.id)) { const q = LS.get('pos.' + p.rec.id, p.rec.pos || 0); o[s] = {d: p.rec.id, y: 0, ...anchor(p.view.state.doc, q)}; } } return o; };
+const placeName = b => b.n || (okSide(b.r) && b.r.h) || (okSide(b.l) && b.l.h) || 'Start of the document';
+const addPlace = () => {
+  for (const p of Object.values(panes)) p.flush(); const o = placesNow(), home = o.r ? panes.r.rec : o.l ? panes.l.rec : null; if (!home) return toast('Open a document first.');
+  const id = uid(), t = Date.now(); home.places = {...home.places, [id]: {n: '', at: t, u: t, ...o}}; store.save(home); for (const p of Object.values(panes)) p.spots();
+  if (tool === 'places') drawTool(true); toast(`Bookmarked ${o.l && o.r ? 'both sides' : 'this place'} at ${clip(placeName(home.places[id]), 50)}.`, 'Name it', () => openTool('places', id));
+};
+const goPlace = async b => {
+  const has = s => okSide(b[s]) ? b[s].d : null, L = has('l'), Rr = has('r'); if (L && panes.r.rec?.id === L || Rr && panes.l.rec?.id === Rr) swap();
+  for (const s of ['l', 'r']) if (has(s) && panes[s].rec?.id !== has(s)) await panes[s].open(store.docs.get(has(s)), {pair: false, focus: false});
+  for (const s of ['l', 'r']) { const p = panes[s]; if (!has(s) || !p.view) continue; const pos = spots.getState(p.view.state).m.get(b.id) ?? findAnchor(p.view.state.doc, b[s]);
+    p.view.dispatch(p.view.state.tr.setSelection(PM.TextSelection.near(p.view.state.doc.resolve(Math.min(pos, p.view.state.doc.content.size)))));
+    if (p.scroll.clientHeight) p.jump(pos, b[s].y || 0); LS.set('pos.' + p.rec.id, pos); }
+  const p = panes[Rr ? 'r' : 'l']; p.activate(); if (p.narrow) { openTool(''); p.show(); p.jump(spots.getState(p.view.state).m.get(b.id) ?? 0, .1); } else p.view?.focus({preventScroll: true}); drawBooks();
+};
 let recording = null;                              // {id, pane}: text typed now belongs to this link
 const recPlugin = pane => new PM.Plugin({
   appendTransaction(trs, _, state) {
@@ -173,7 +224,7 @@ class Pane {
       Tab: (s, d) => (s.selection.$from.node(-1)?.type === N.list_item ? indent(1)(s, d) : (d?.(s.tr.insertText('\t').scrollIntoView()), true)), 'Shift-Tab': indent(-1),
       Enter: PM.chainCommands(PM.splitListItem(N.list_item), PM.newlineInCode, PM.createParagraphNear, PM.liftEmptyBlock, enter), Backspace: PM.undoInputRule,
       Escape: () => { if (linking || recording) { recording ? finishWriting() : stopLinking(); return true; } return false; }
-    }), PM.keymap(PM.baseKeymap), PM.history({depth: 400}), PM.dropCursor(), PM.gapCursor(), lookPlugin(), recPlugin(this)]});
+    }), PM.keymap(PM.baseKeymap), PM.history({depth: 400}), PM.dropCursor(), PM.gapCursor(), lookPlugin(), spotsPlugin(), recPlugin(this)]});
     this.scroll.replaceChildren();
     this.view = new PM.EditorView(this.scroll, {
       state, editable: () => !this.rec?.locked, attributes: () => ({spellcheck: String(!(prose.paint && prose.ready && view0.proof !== false)), lang: 'en-GB', tabindex: '0', role: 'textbox', 'aria-multiline': 'true', 'aria-label': this.side === 'l' ? 'Left page' : 'Right page'}),
@@ -187,7 +238,12 @@ class Pane {
         if (tr.docChanged || tr.selectionSet || tr.storedMarksSet) { if (this === active) drawBarSoon(); this.selected(); }
       }
     });
-    this.view.dom.classList.toggle('blank', false); this.placeholder();
+    this.view.dom.classList.toggle('blank', false); this.placeholder(); this.spots();
+  }
+  spots() { if (!this.view) return; const m = new Map(), d = this.view.state.doc; for (const b of allPlaces()) for (const s of ['l', 'r']) if (b[s]?.d === this.rec.id) m.set(b.id, findAnchor(d, b[s])); this.view.dispatch(this.view.state.tr.setMeta(spots, m)); }
+  keepSpots() {      // after an edit, note where each bookmark has moved to
+    const m = spots.getState(this.view.state).m; if (!m.size) return; const all = new Map(allPlaces().map(b => [b.id, b]));
+    for (const [id, pos] of m) for (const s of ['l', 'r']) { const was = all.get(id)?.[s]; if (was?.d !== this.rec.id) continue; const now = {...was, ...anchor(this.view.state.doc, pos)}; if (['n', 'o', 'q', 'h'].every(k => now[k] === was[k])) continue; for (const r of homes(id)) { r.places = {...r.places, [id]: {...r.places[id], [s]: now}}; if (r !== this.rec) store.save(r); } }
   }
   placeholder() { const d = this.view.state.doc; this.view.dom.classList.toggle('blank', d.childCount === 1 && !d.textContent && d.firstChild.type === N.paragraph); }
   changed(quiet) {
@@ -197,8 +253,8 @@ class Pane {
   }
   flush() {
     clearTimeout(this.t); if (!this.stale || !this.view) return; this.stale = false;
-    this.rec.html = App.docHTML(this.view.state.doc); this.counts(); const p = store.save(this.rec);
-    if (['chapters', 'links', 'notes', 'check', 'proof'].includes(tool)) drawTool(); return p;
+    this.rec.html = App.docHTML(this.view.state.doc); this.keepSpots(); this.counts(); const p = store.save(this.rec);
+    if (['chapters', 'links', 'places', 'notes', 'check', 'proof'].includes(tool)) drawTool(); return p;
   }
   counts() {
     const s = this.view.state, w = this.rec.words = App.words(s.doc); let t = num(w) + (w === 1 ? ' word' : ' words');
@@ -388,14 +444,14 @@ const buildBar = () => {
   const A = styled('A', 'font-weight:700;border-bottom:3px solid #c5221f;line-height:1');
   B.space = el('select', {id: 'spacing', 'aria-label': 'Line spacing', onchange: () => run(setBlock(null, {ls: +B.space.value}))}, ...[[0, 'Spacing'], [1, 'Single'], [1.15, '1.15'], [1.5, '1.5'], [2, 'Double']].map(([v, n]) => el('option', {value: String(v)}, n)));
   $('#bar').append(
-    B.tools = ib('panel', 'Writing tools: chapters, links, notes, checks, search, history', () => openTool(tool ? '' : LS.get('tool', 'chapters'))), sep(),
+    B.tools = ib('panel', 'Writing tools: chapters, links, bookmarks, notes, checks, search, history', () => openTool(tool ? '' : LS.get('tool', 'chapters'))), sep(),
     ib('undo', 'Undo ' + mod + 'Z', () => run(PM.undo), hold), ib('redo', 'Redo', () => run(PM.redo), hold), ib('search', 'Find and replace ' + mod + 'F', () => openFind()), B.mic = ib('mic', 'Dictate', dictate, {id: 'mic', hidden: true, ...hold}), sep(), B.style, B.font, sep(),
     ib('−', 'Smaller', size(-1), hold), B.size, ib('+', 'Larger', size(1), hold), sep(),
     t('strong', styled('B', 'font-weight:700'), 'Bold ' + mod + 'B', PM.toggleMark(M.strong)), t('em', styled('I', 'font-style:italic;font-family:Georgia'), 'Italic ' + mod + 'I', PM.toggleMark(M.em)), t('underline', styled('U', 'text-decoration:underline'), 'Underline ' + mod + 'U', PM.toggleMark(M.underline)), t('strike', styled('S', 'text-decoration:line-through'), 'Strikethrough', PM.toggleMark(M.strike)),
     colour(A, 'Text colour', M.color), colour('hl', 'Highlight colour', M.bg), sep(),
     t('left', 'al', 'Align left', setBlock(null, {align: 'left'})), t('center', 'ac', 'Centre', setBlock(null, {align: 'center'})), t('right', 'ar', 'Align right', setBlock(null, {align: 'right'})), t('justify', 'aj', 'Justify', setBlock(null, {align: 'justify'})), B.space, sep(),
     t('bullet_list', 'ul', 'Bulleted list', toggleList(N.bullet_list)), t('ordered_list', 'ol', 'Numbered list', toggleList(N.ordered_list)), ib('out', 'Less indent', () => run(indent(-1)), hold), ib('inn', 'More indent', () => run(indent(1)), hold), ib('clear', 'Clear formatting', () => run(clearFmt), hold),
-    el('span', {class: 'end'}, el('button', {class: 'go', ...hold, title: 'Highlight a passage on each side, then press this (' + mod + (mac ? '⇧K' : 'Shift+K') + ')', onclick: () => active?.view ? quickLink() : toast('Open a document first.')}, 'Link passages'), B.full = ib('full', 'Full screen', () => setFull(), hold)));
+    el('span', {class: 'end'}, ib('mark', 'Bookmark this place on both sides ' + mod + 'D', addPlace, hold), el('button', {class: 'go', ...hold, title: 'Highlight a passage on each side, then press this (' + mod + (mac ? '⇧K' : 'Shift+K') + ')', onclick: () => active?.view ? quickLink() : toast('Open a document first.')}, 'Link passages'), B.full = ib('full', 'Full screen', () => setFull(), hold)));
 };
 const drawBar = () => { for (const e of $('#bar').querySelectorAll('button,select,input')) e.disabled = !active?.view && e !== B.tools && e !== B.full; syncBar(); };
 const syncBar = () => {
@@ -416,10 +472,10 @@ const MENUS = {
   File: () => [['New document', () => active.open(store.create())], ['Open…', () => library(active)], ['Upload…', () => pickFiles(active)], 0, ['Start a rewrite of this document', startRewrite], ['Download…', exportDialog], 0, ['Save a version now', async () => { active.flush(); const v = await store.version(active.rec, 'Saved by hand'); toast(v ? 'Version saved.' : 'Couldn’t save a version in this browser.'); }], ['Hard save everything to a file', hardSave], ['Load a hard save…', () => pickFiles(active, '.json')], ...(App.standalone ? [['Print or save as PDF…', printDoc], 0, ['Sync between devices…', syncDialog], ...(store.hosted ? [['Sync now', async () => { flushAll(); await store.sync1.go(); toast(store.problem || (store.failed ? 'No connection. Your work is saved here and will sync later.' : 'Synced.')); }]] : []), ...(App.canInstall() ? [['Install on this device', App.install]] : [])] : []), ...(window.claude?.use ? [['Get the offline copy', offlineCopy]] : [])],
   Edit: () => [['Undo', () => run(PM.undo), mod + 'Z'], ['Redo', () => run(PM.redo), mod + 'Y'], 0, ['Find and replace', () => openFind(), mod + 'F'], ['Search every document', () => openTool('search'), mod + (mac ? '⇧F' : 'Shift+F')], ['Select all', () => { active.view.focus(); active.view.dispatch(active.view.state.tr.setSelection(new PM.AllSelection(active.view.state.doc))); }, mod + 'A']],
   View: () => [['Full screen', () => setFull(true)], ['Swap sides', swap], [(view0.wires ? '✓ ' : '') + 'Show link bands', () => setView({wires: !view0.wires})], [(view0.gaps ? '✓ ' : '') + 'Mark paragraphs with no rewrite', () => setView({gaps: !view0.gaps})], 0, ...[.8, 1, 1.25, 1.5].map(z => [(view0.zoom === z ? '✓ ' : '') + 'Zoom ' + z * 100 + '%', () => setView({zoom: z})])],
-  Insert: () => [['Scene break', () => run(sceneBreak), mod + '↵'], ['Web link…', linkDialog, mod + 'K'], ['Note on selection', () => addNote(active)], ['Link passages', quickLink, mod + (mac ? '⇧K' : 'Shift+K')]],
+  Insert: () => [['Scene break', () => run(sceneBreak), mod + '↵'], ['Web link…', linkDialog, mod + 'K'], ['Note on selection', () => addNote(active)], ['Link passages', quickLink, mod + (mac ? '⇧K' : 'Shift+K')], ['Bookmark this place', addPlace, mod + 'D']],
   Tools: () => [...Object.entries(TOOLS).map(([k, t]) => [t[0], () => openTool(k)]), 0, ['Next paragraph with no rewrite', nextGap], [(view0.proof === false ? '' : '✓ ') + 'Underline mistakes as you write', () => { setView({proof: view0.proof === false}); prose.on.fn(); }]]
 };
-const NEEDS = /Download|Print or|version now|Start a rewrite|Undo|Redo|Find and|Select all|Scene|Web link|Note on|Link to|Next para/;
+const NEEDS = /Download|Print or|version now|Start a rewrite|Undo|Redo|Find and|Select all|Scene|Web link|Note on|Bookmark this|Link to|Next para/;
 const openMenu = (btn, items) => {
   closeMenu(); const r = btn.getBoundingClientRect();
   menuEl = el('div', {class: 'menu', role: 'menu'}, ...items.map(i => i ? el('button', {role: 'menuitem', disabled: NEEDS.test(i[0]) && !active?.view, onclick: () => { closeMenu(); Promise.resolve(i[1]()).catch(oops); }}, i[0], i[2] ? el('kbd', {}, i[2]) : null) : el('hr')));
@@ -526,7 +582,7 @@ const RULES = [
   ['American spelling', /\b(colou?r(?<=color)(s|ed|ing|ful|less)?|gr(?:ay)(s|ed|er|ish)?|hon(?:or)(s|ed|ing|able)?|arm(?:or)(s|ed|y)?|harb(?:or)(s|ed|ing)?|neighb(?:or)(s|ing|hood)?|rum(?:or)(s|ed)?|vap(?:or)|val(?:or)|lab(?:or)(s|ed|er|ers|ing)?|parl(?:or)(s)?|hum(?:or)|od(?:or)(s)?|behavi(?:or)(s)?|fav(?:or)(s|ed|ite|ites)?|cent(?:er)(s|ed)?|theat(?:er)s?|somb(?:er)|defense|offense|jewelry|plow(s|ed|ing)?|mold(s|y)?|skeptic(al|s)?|travel(?:ed|ing|er|ers)|cancel(?:ed|ing)|gotten)\b/giu]
 ];
 const TOOLS = {
-  chapters: ['Chapters and progress', drawChapters], links: ['Links', drawLinks], notes: ['Notes', drawNotes], check: ['Writing rules check', drawCheck], proof: ['Spelling and grammar', drawProof], search: ['Search every document', drawSearch], history: ['Version history', drawHistory]
+  chapters: ['Chapters and progress', drawChapters], links: ['Links', drawLinks], places: ['Bookmarks', drawPlaces], notes: ['Notes', drawNotes], check: ['Writing rules check', drawCheck], proof: ['Spelling and grammar', drawProof], search: ['Search every document', drawSearch], history: ['Version history', drawHistory]
 };
 function openTool(k, focus) { tool = k; noteFocus = focus || null; if (k) LS.set('tool', k); setView({tool: k}); $('#tools').hidden = !k; B.tools.setAttribute('aria-pressed', !!k); if (k) { const s = el('select', {id: 'tool-pick', 'aria-label': 'Tool', onchange: () => openTool(s.value)}, ...Object.entries(TOOLS).map(([v, t]) => el('option', {value: v}, t[0]))); s.value = k; $('#tools').replaceChildren(el('header', {}, s, ib('x', 'Close tools', () => openTool(''))), el('div', {class: 'body'})); drawTool(true); } wires(); }
 let toolT; const drawTool = now => { clearTimeout(toolT); const f = () => { if (!tool) return; const b = $('#tools .body'); if (!now && b.contains(document.activeElement) && /TEXTAREA|INPUT/.test(document.activeElement.tagName)) return; const y = b.scrollTop; TOOLS[tool][1](b, now); if (!now) b.scrollTop = y; }; now ? f() : toolT = setTimeout(f, 150); };
@@ -566,6 +622,19 @@ function drawNotes(b) {
     const r = A.get(id), t = el('textarea', {id: 'note-' + id, value: n.t, placeholder: 'Write a note', 'aria-label': 'Note', oninput: () => { n.t = t.value; clearTimeout(p.nT); const rec = p.rec; p.nT = setTimeout(() => store.save(rec), 500); }}); if (id === noteFocus) setTimeout(() => { t.focus(); t.scrollIntoView({block: 'nearest'}); });
     return el('div', {}, el('div', {class: 'row'}, el('button', {onclick: () => { if (r) { p.show(); p.jump(r.from); } }}, el('small', {}, r ? '“' + clip(p.view.state.doc.textBetween(r.from, r.to, ' ', ' '), 70) + '”' : 'The text this was on has been deleted')), ib('x', 'Delete note', () => { unmark(p, id, M.note); delete p.rec.notes[id]; store.save(p.rec); drawTool(true); })), t);
   }));
+}
+function drawPlaces(b) {
+  const hold = {onmousedown: e => e.preventDefault()};
+  const open = new Set(Object.values(panes).flatMap(p => p.rec ? [p.rec.id, p.rec.of, p.rec.pair] : []).filter(Boolean)), mine = x => open.has(x.l?.d) || open.has(x.r?.d);
+  const list = allPlaces().sort((x, y) => (y.at || 0) - (x.at || 0)), here = list.filter(mine), rest = list.filter(x => !mine(x));
+  const row = x => {
+    const side = (s, t) => okSide(x[s]) ? el('small', {}, `${t}: ${clip(x[s].h || store.docs.get(x[s].d).title, 40)}${x[s].q && x[s].q !== x[s].h ? ' · “' + clip(x[s].q, 50) + '”' : ''}`) : null;
+    if (x.id === noteFocus) { const i = el('input', {id: 'place-name', value: x.n || '', placeholder: placeName({...x, n: ''}), 'aria-label': 'Bookmark name', maxLength: 80}), done = () => { if (noteFocus !== x.id) return; noteFocus = null; putPlace(x.id, {n: i.value.trim()}); drawTool(true); }; i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); done(); } if (e.key === 'Escape') { noteFocus = null; drawTool(true); } }; i.onblur = done; setTimeout(() => i.isConnected && i.focus()); return el('div', {class: 'row'}, i, el('button', {class: 'line', ...hold, onclick: done}, 'Save')); }
+    return el('div', {class: 'row'}, el('button', {title: 'Go to this bookmark', onclick: () => goPlace(x).catch(oops)}, el('b', {}, placeName(x)), side('l', okSide(x.r) ? 'Original' : 'Left'), side('r', okSide(x.l) ? 'Rewrite' : 'Right'), el('small', {}, when(x.at))),
+      el('span', {}, ib('pen', 'Rename', () => { noteFocus = x.id; drawTool(true); }), ib('x', 'Delete bookmark', () => { putPlace(x.id, {x: 1}); for (const p of Object.values(panes)) p.spots(); drawTool(true); toast('Bookmark deleted.', 'Undo', () => { putPlace(x.id, {x: 0}); for (const p of Object.values(panes)) p.spots(); drawTool(true); }); })),
+      mine(x) ? el('button', {class: 'line', title: 'Keep this bookmark, but move it to where you are now', onclick: () => { for (const p of Object.values(panes)) p.flush(); putPlace(x.id, {at: Date.now(), ...placesNow()}); for (const p of Object.values(panes)) p.spots(); drawTool(true); toast('Bookmark moved to where you are now.'); }}, 'Move it here') : null);
+  };
+  b.replaceChildren(el('div', {class: 'acts'}, el('button', {class: 'line', ...hold, onclick: addPlace}, 'Bookmark this place')), ...(here.length ? here.map(row) : [el('p', {}, 'No bookmarks in this book yet. A bookmark keeps your place on both sides, and opening it brings both back.')]), ...(rest.length ? [el('p', {}, 'Other books'), ...rest.map(x => { const r = row(x), t = store.docs.get(okSide(x.l) ? x.l.d : x.r.d).title; r.querySelector('button')?.prepend(el('small', {}, t)); return r; })] : []));
 }
 function drawCheck(b) {
   const p = active?.view ? active : panes.r.view ? panes.r : panes.l; if (!p.view) return say(b, 'Open a document to check it.');
@@ -631,6 +700,7 @@ store.on((type, d) => {
   if (type === 'words') prose.refreshWords();
   if (type === 'flush') for (const p of Object.values(panes)) if (p.rec?.id === d && p.stale) p.flush();
   if (type === 'changed') for (const p of Object.values(panes)) if (p.rec?.id === d) { const r = store.docs.get(d); if (r.html != null) { p.rec = r; p.reload(); } else store.load(d).then(n => { if (n && p.rec?.id === d) { p.rec = n; p.reload(); } }).catch(oops); }
+  if (type === 'changed') { for (const p of Object.values(panes)) p.spots?.(); if (tool === 'places') drawTool(); }
   if (type === 'gone') for (const p of Object.values(panes)) if (p.rec?.id === d) { p.stale = false; p.close(); toast('That document was deleted on another device.'); }
   if (type === 'merged') toast(`Changes from your other device were added to ${d.title}.`);
   if (type === 'forked') { const c = store.docs.get(d.to); for (const p of Object.values(panes)) if (p.rec?.id === d.from) { p.rec = c; if (p.stale) c.html = App.docHTML(p.view.state.doc); p.title.value = c.title; panesSaved(); drawTabs(); } bothSides([[d.from, d.to]], 'The same chapter was changed on two devices.'); }
@@ -643,6 +713,7 @@ const restore = async () => {
 };
 addEventListener('keydown', e => {
   const m = mac ? e.metaKey : e.ctrlKey; if (!m) return; const k = e.key.toLowerCase();
+  if (k === 'd' && !e.shiftKey) { e.preventDefault(); if (!e.repeat) addPlace(); }
   if (k === 'f') { e.preventDefault(); e.shiftKey ? openTool('search') : openFind(); }
   if (k === 's') { e.preventDefault(); for (const p of Object.values(panes)) p.flush(); if (active?.rec) store.retry(active.rec.id); toast('Saved.'); }
   if (k === 'o' && !e.shiftKey) { e.preventDefault(); library(active); }
