@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; frame-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
+<title>SBSS</title>
+<meta name="description" content="A two-page writing app for rewriting long documents. Everything is kept on your own device.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f9fbfd" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#1b1b1b" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/192.png"><link rel="apple-touch-icon" href="icons/180.png">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<claude-header id="top">
+  <strong id="brand" title="Side by Side Scribe">SBSS</strong>
+  <select id="books" aria-label="Switch book" hidden></select>
+  <nav id="menus" aria-label="Menus"></nav>
+  <span id="status" role="status">Opening…</span>
+</claude-header>
+<div id="bar" role="toolbar" aria-label="Formatting"></div>
+<div id="find" hidden></div>
+<div id="tip" hidden role="status"></div>
+<div id="tabs" role="tablist"></div>
+<main id="stage">
+  <aside id="tools" hidden aria-label="Writing tools"></aside>
+  <div id="panes">
+    <section class="pane" id="pane-l" aria-label="Left document"></section>
+    <div id="split" role="separator" aria-orientation="vertical" aria-label="Resize the two sides" tabindex="0"></div>
+    <section class="pane" id="pane-r" aria-label="Right document"></section>
+    <svg id="wires" aria-hidden="true"></svg>
+  </div>
+</main>
+<div id="bubble" hidden></div>
+<div id="toast" role="status" hidden></div>
+<dialog id="dlg"></dialog>
+<input type="file" id="file" hidden multiple>
+<script src="vendor/prosemirror.js"></script>
+<script src="schema.js"></script>
+<script src="standalone.js"></script>
+<script src="github.js"></script>
+<script src="lore.js"></script>
+<script src="store.js"></script>
+<script src="files.js"></script>
+<script src="prose.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+{
+ "id": "./",
+ "name": "SBSS: Side by Side Scribe",
+ "short_name": "SBSS",
+ "description": "Read one document while you rewrite it in another.",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#f9fbfd",
+ "theme_color": "#f9fbfd",
+ "lang": "en-GB",
+ "icons": [
+  {
+   "src": "icons/192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icons/512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "icons/512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
