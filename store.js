@@ -133,7 +133,7 @@ const later = (id, soon) => {
   if (!cloud) return;
   const t = timers.get(id) || {first: Date.now()};
   clearTimeout(t.h);
-  t.h = setTimeout(() => { timers.delete(id); push(id); }, soon ? 300 : Date.now() - t.first > (cloud.slow ? 60000 : 20000) ? 0 : cloud.slow ? 15000 : 3000);
+  t.h = setTimeout(() => { timers.delete(id); push(id); }, soon ? 300 : cloud.gap ? cloud.gap(t.first) : Date.now() - t.first > 20000 ? 0 : 3000);
   timers.set(id, t);
 };
 

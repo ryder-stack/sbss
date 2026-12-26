@@ -622,7 +622,7 @@ const setUpDictation = async () => { dict = App.standalone ? App.browserDictatio
 /* ---------- saving status, sync, start ---------- */
 const status = () => {
   const s = $('#status'), w = store.where, any = Object.values(panes).some(p => p.stale), off = !navigator.onLine;
-  const t = w === 'memory' && !store.hosted ? 'This browser won’t keep your work. Make a hard save before you close.' : any ? 'Saving…' : store.problem ? store.problem + '. Saved on this device' : store.hosted ? store.waiting && !store.failed && !off ? 'Fetching your documents…' : (store.failed || off ? 'Offline. Saved on this device, will sync' : store.busy ? 'Saved on this device, syncing…' : 'Saved online') : 'Saved on this device';
+  const t = w === 'memory' && !store.hosted ? 'This browser won’t keep your work. Make a hard save before you close.' : any ? 'Saving…' : store.problem ? store.problem + '. Saved on this device' : store.hosted ? store.waiting && !store.failed && !off ? 'Fetching your documents…' : (store.failed || off ? 'Offline. Saved on this device, will sync' : store.busy ? App.standalone ? 'Saved on this device. Copying online…' : 'Saved on this device, syncing…' : 'Saved online') : 'Saved on this device';
   s.textContent = t; s.title = t; s.classList.toggle('bad', w === 'memory' || !!store.problem);
 };
 store.on((type, d) => {

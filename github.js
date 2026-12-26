@@ -25,6 +25,7 @@ App.github = ({repo, token, onState = () => {}}) => {
   const json = new Map();         // blob name -> text, for the small entries
   const up = new Map(), down = new Set();          // waiting for the next commit
   const subs = [], old = new Set();
+  const writes = [];             // when this device last wrote; GitHub allows 500 writes an hour, and a save takes three
   let head = null, branch = null, etag = null, checked = false, stopped = null, closed = false, pause = 0, timer = null, chain = Promise.resolve();
   const lock = f => { const p = chain.then(f); chain = p.catch(() => {}); return p; };
   const stop = code => { stopped = code; onState(code, MSG[code]); return fail(code, MSG[code]); };
@@ -32,6 +33,7 @@ App.github = ({repo, token, onState = () => {}}) => {
   const call = async (path, {method = 'GET', body, headers = {}} = {}) => {
     if (closed) throw fail('closed'); if (stopped) throw fail(stopped, MSG[stopped]);
     if (Date.now() < pause) throw fail('resource_exhausted', 'GitHub asked the app to wait a moment.');
+    if (method !== 'GET') writes.push(Date.now());
     let r;
     try {
       r = await fetch(base + path, {method, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(method === 'GET' ? 30000 : 120000), headers: {Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token, ...(body ? {'Content-Type': 'application/json'} : {}), ...headers}, body: body && JSON.stringify(body)});
@@ -151,7 +153,14 @@ App.github = ({repo, token, onState = () => {}}) => {
   addEventListener('online', wake); addEventListener('focus', wake); document.addEventListener('visibilitychange', wake);
   setTimeout(poll, 0);
 
-  return {doc, collection, poll, slow: true, has: p => files.has(fileOf(p)) || up.has(fileOf(p)),
+  // How long to wait before the next save: three seconds after typing pauses, or while typing carries on,
+  // every 15 seconds. Both stretch as the hour's allowance is used up, so saving never has to stop.
+  const gap = first => {
+    const now = Date.now(); while (writes.length && now - writes[0] > 3.6e6) writes.shift();
+    const n = writes.length, space = n < 120 ? 6000 : n < 220 ? 30000 : n < 300 ? 60000 : 180000, free = (writes.at(-1) || 0) + space - now;
+    return Math.max(300, free, now - first > 15000 ? 0 : 3000);
+  };
+  return {doc, collection, poll, gap, slow: true, has: p => files.has(fileOf(p)) || up.has(fileOf(p)),
     clear: p => { for (const f of [...files.keys(), ...up.keys()]) if (f.startsWith(p + '/')) { up.delete(f); down.add(f); } },
     close() { closed = true; clearTimeout(timer); ['online', 'focus'].forEach(e => removeEventListener(e, wake)); document.removeEventListener('visibilitychange', wake); }};
 };
